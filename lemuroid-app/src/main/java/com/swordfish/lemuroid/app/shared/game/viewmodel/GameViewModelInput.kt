@@ -3,6 +3,7 @@ package com.swordfish.lemuroid.app.shared.game.viewmodel
 import android.content.Context
 import android.graphics.PointF
 import android.view.InputDevice
+import android.view.KeyCharacterMap
 import android.view.KeyEvent
 import android.view.MotionEvent
 import androidx.lifecycle.DefaultLifecycleObserver
@@ -12,12 +13,12 @@ import com.swordfish.lemuroid.R
 import com.swordfish.lemuroid.app.shared.input.GamePadDebug
 import com.swordfish.lemuroid.app.shared.input.InputDeviceManager
 import com.swordfish.lemuroid.app.shared.input.InputKey
+import com.swordfish.lemuroid.app.shared.input.inputclass.InputClassGamePad
 import com.swordfish.lemuroid.app.shared.input.inputclass.getInputClass
 import com.swordfish.lemuroid.app.shared.settings.ControllerConfigsManager
 import com.swordfish.lemuroid.app.shared.settings.GameShortcutType
 import com.swordfish.lemuroid.common.coroutines.launchOnState
 import com.swordfish.lemuroid.common.coroutines.safeCollect
-import com.swordfish.lemuroid.common.kotlin.NTuple2
 import com.swordfish.lemuroid.common.kotlin.NTuple4
 import com.swordfish.lemuroid.common.kotlin.filterNotNullValues
 import com.swordfish.lemuroid.common.kotlin.toIndexedMap
@@ -203,7 +204,8 @@ class GameViewModelInput(
         keyCode: Int,
         event: KeyEvent,
     ): Boolean {
-        if (InputKey(keyCode) in event.device.getInputClass().getInputKeys()) {
+        val isAnonymousGamePadButton = isAnonymous(event.device) && KeyEvent.isGamepadButton(keyCode)
+        if (isAnonymousGamePadButton || InputKey(keyCode) in event.device.getInputClass().getInputKeys()) {
             scope.launch {
                 keyEventsFlow.emit(event)
             }
@@ -219,6 +221,27 @@ class GameViewModelInput(
         }
         return true
     }
+
+    // Android 11 drops the device id of all gamepad events while an accessibility service filters keys.
+    private fun isAnonymous(device: InputDevice?): Boolean =
+        device == null || device.id == KeyCharacterMap.VIRTUAL_KEYBOARD
+
+    // shortcut: anonymous events always go to the first gamepad, two players need the real device id.
+    private fun findSender(
+        device: InputDevice?,
+        isGamePadEvent: Boolean,
+        enabledDevices: Collection<InputDevice>,
+    ): InputDevice? =
+        if (isGamePadEvent && isAnonymous(device)) {
+            enabledDevices.firstOrNull { it.getInputClass() == InputClassGamePad }
+        } else {
+            device
+        }
+
+    private fun findSender(
+        event: MotionEvent,
+        enabledDevices: Collection<InputDevice>,
+    ): InputDevice? = findSender(event.device, event.isFromSource(InputDevice.SOURCE_JOYSTICK), enabledDevices)
 
     fun getEnabledInputDevices(): Flow<List<InputDevice>> = inputDeviceManager.getEnabledInputsObservable()
 
@@ -324,7 +347,8 @@ class GameViewModelInput(
             .onStart { pressedKeys.clear() }
             .onCompletion { pressedKeys.clear() }
             .safeCollect { (shortcuts, ports, bindings, event) ->
-                val (device, action, keyCode) = event
+                val (eventDevice, action, keyCode) = event
+                val device = findSender(eventDevice, KeyEvent.isGamepadButton(keyCode), shortcuts.keys)
                 val port = ports(device)
                 val bindKeyCode = bindings(device)[InputKey(keyCode)]?.keyCode ?: keyCode
                 GamePadDebug.log(
@@ -366,16 +390,18 @@ class GameViewModelInput(
         val events =
             combine(
                 inputDeviceManager.getGamePadsPortMapperObservable(),
+                inputDeviceManager.getEnabledInputsObservable(),
                 motionEventsFlow,
-                ::NTuple2,
+                ::Triple,
             )
 
         events
-            .mapNotNull { (ports, event) ->
-                ports(event.device)?.let { it to event }
-            }.map { (port, event) ->
+            .mapNotNull { (ports, devices, event) ->
+                val device = findSender(event, devices)
+                ports(device)?.let { Triple(it, device, event) }
+            }.map { (port, device, event) ->
                 val axes =
-                    event.device
+                    device
                         .getInputClass()
                         .getAxesMap()
                         .entries
@@ -403,14 +429,16 @@ class GameViewModelInput(
             combine(
                 inputDeviceManager.getGamePadsPortMapperObservable(),
                 inputDeviceManager.getAnalogDiagonalBoostObservable(),
+                inputDeviceManager.getEnabledInputsObservable(),
                 motionEventsFlow,
-                ::Triple,
+                ::NTuple4,
             )
 
         events
-            .safeCollect { (ports, analogDiagonalBoost, event) ->
-                ports(event.device)?.let {
-                    sendStickMotions(event, it, analogDiagonalBoost[event.device] == true)
+            .safeCollect { (ports, analogDiagonalBoost, devices, event) ->
+                val device = findSender(event, devices)
+                ports(device)?.let {
+                    sendStickMotions(event, it, analogDiagonalBoost[device] == true)
                 }
             }
     }

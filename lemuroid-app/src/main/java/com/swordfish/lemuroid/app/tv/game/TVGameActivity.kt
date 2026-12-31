@@ -1,6 +1,7 @@
 package com.swordfish.lemuroid.app.tv.game
 
 import android.graphics.Color
+import android.os.Build
 import android.os.Bundle
 import android.view.Gravity
 import android.view.KeyEvent
@@ -17,6 +18,7 @@ import com.swordfish.lemuroid.app.tv.gamemenu.TVGameMenuActivity
 import com.swordfish.lemuroid.common.coroutines.launchOnState
 import com.swordfish.lemuroid.common.coroutines.safeCollect
 import com.swordfish.lemuroid.common.displayToast
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.filter
 
 class TVGameActivity : BaseGameActivity() {
@@ -42,16 +44,13 @@ class TVGameActivity : BaseGameActivity() {
         addContentView(view, params)
 
         launchOnState(Lifecycle.State.CREATED) {
-            GamePadDebug.lines.safeCollect { view.text = (listOf("TEST BUILD: press Start") + it).joinToString("\n") }
-        }
-        launchOnState(Lifecycle.State.CREATED) {
-            inputDeviceManager.getEnabledInputsObservable().safeCollect { devices ->
+            combine(inputDeviceManager.getEnabledInputsObservable(), GamePadDebug.lines) { devices, lines ->
                 val players = devices.mapIndexed { index, device -> "P${index + 1}=${device.name}#${device.id}" }
-                GamePadDebug.log("ENABLED: ${players.ifEmpty { listOf("no gamepad") }.joinToString()}")
-            }
+                val header = "TEST 2 WITH FIX, Android ${Build.VERSION.RELEASE}: press Start"
+                listOf(header, "GAMEPADS: ${players.ifEmpty { listOf("none") }.joinToString()}") + lines
+            }.safeCollect { view.text = it.joinToString("\n") }
         }
     }
-
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
         if (event.repeatCount == 0) {
             val action = if (event.action == KeyEvent.ACTION_DOWN) "DOWN" else "UP"
