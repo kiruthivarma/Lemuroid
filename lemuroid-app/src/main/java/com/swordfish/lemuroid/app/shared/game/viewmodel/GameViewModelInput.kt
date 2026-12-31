@@ -255,11 +255,12 @@ class GameViewModelInput(
             initializeGamePadShortcutsFlow()
         }
 
-        owner.launchOnState(Lifecycle.State.CREATED) {
+        // Releases that happen while the menu is open never reach us, so held keys must be forgotten on pause.
+        owner.launchOnState(Lifecycle.State.RESUMED) {
             initializeGamePadKeysFlow()
         }
 
-        owner.launchOnState(Lifecycle.State.CREATED) {
+        owner.launchOnState(Lifecycle.State.RESUMED) {
             initializeVirtualGamePadMotionsFlow()
         }
 
