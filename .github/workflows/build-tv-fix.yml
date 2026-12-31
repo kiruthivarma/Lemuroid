@@ -3,7 +3,7 @@ name: Build TV fix APK
 on:
   workflow_dispatch:
   push:
-    branches: [ fix/tv-folder-picker-without-saf ]
+    branches: [ fix/tv-folder-picker-without-saf, debug/show-gamepad-keys ]
 
 jobs:
   build:

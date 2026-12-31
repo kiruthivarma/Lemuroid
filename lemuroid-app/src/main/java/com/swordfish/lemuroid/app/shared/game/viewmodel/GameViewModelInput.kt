@@ -9,6 +9,7 @@ import androidx.lifecycle.DefaultLifecycleObserver
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleOwner
 import com.swordfish.lemuroid.R
+import com.swordfish.lemuroid.app.shared.input.GamePadDebug
 import com.swordfish.lemuroid.app.shared.input.InputDeviceManager
 import com.swordfish.lemuroid.app.shared.input.InputKey
 import com.swordfish.lemuroid.app.shared.input.inputclass.getInputClass
@@ -208,6 +209,7 @@ class GameViewModelInput(
             }
             return true
         }
+        if (event.repeatCount == 0) GamePadDebug.log("  IGNORED: not a gamepad button")
         return false
     }
 
@@ -325,6 +327,9 @@ class GameViewModelInput(
                 val (device, action, keyCode) = event
                 val port = ports(device)
                 val bindKeyCode = bindings(device)[InputKey(keyCode)]?.keyCode ?: keyCode
+                GamePadDebug.log(
+                    "  GAME: ${KeyEvent.keyCodeToString(bindKeyCode)} player=${port?.plus(1) ?: "NONE"} held=$pressedKeys",
+                )
 
                 if (port == 0) {
                     if (bindKeyCode == KeyEvent.KEYCODE_BUTTON_MODE && action == KeyEvent.ACTION_DOWN) {
